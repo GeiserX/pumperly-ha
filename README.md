@@ -43,7 +43,7 @@ Related: [Pumperly](https://github.com/GeiserX/Pumperly), the open-source fuel a
 Some links below are referral links — using them supports this project at no extra cost to you.
 
 - [Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn): Home Assistant Green to run Home Assistant and this integration, with Seeed's referral promotion when one is running.
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first 12+ month plan, for a Linux VPS to self-host your own [Pumperly](https://github.com/GeiserX/Pumperly) instance.
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first 12+ month plan (new customers), for a Linux VPS to self-host your own [Pumperly](https://github.com/GeiserX/Pumperly) instance.
 
 Every GeiserX discount and way to help is on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 
