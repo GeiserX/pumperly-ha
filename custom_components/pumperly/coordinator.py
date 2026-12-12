@@ -50,13 +50,14 @@ class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the Pumperly API."""
         data: dict[str, Any] = {"stations": {}, "stats": {}}
-        config = {**self.config_entry.data, **self.config_entry.options}
+        config = self.config_entry.data
 
         lat = config[CONF_LATITUDE]
         lon = config[CONF_LONGITUDE]
-        radius_km = config[CONF_RADIUS_KM]
-        fuel_types: list[str] = config[CONF_FUEL_TYPES]
-        limit = config.get(CONF_STATION_LIMIT, DEFAULT_STATION_LIMIT)
+        settings = {**config, **self.config_entry.options}
+        radius_km = settings[CONF_RADIUS_KM]
+        fuel_types: list[str] = settings[CONF_FUEL_TYPES]
+        limit = settings.get(CONF_STATION_LIMIT, DEFAULT_STATION_LIMIT)
 
         try:
             stats = await self.client.async_get_stats()
