@@ -9,8 +9,14 @@ from typing import Any
 import aiohttp
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_URL
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     LocationSelector,
@@ -28,8 +34,10 @@ from .api import PumperlyApiClient, PumperlyError
 from .const import (
     CONF_FUEL_TYPES,
     CONF_RADIUS_KM,
+    CONF_STATION_LIMIT,
     DEFAULT_FUEL_TYPES,
     DEFAULT_RADIUS_KM,
+    DEFAULT_STATION_LIMIT,
     DEFAULT_URL,
     DOMAIN,
     FUEL_TYPES,
@@ -68,6 +76,12 @@ class PumperlyConfigFlow(ConfigFlow, domain=DOMAIN):
         self._latitude: float = 0.0
         self._longitude: float = 0.0
         self._fuel_types: list[str] = list(DEFAULT_FUEL_TYPES)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Allow changes to an existing location's search settings."""
+        return PumperlyOptionsFlow({**config_entry.data, **config_entry.options})
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -146,23 +160,13 @@ class PumperlyConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._fuel_types = selected
                 return await self.async_step_radius()
 
-        options = [
-            {"value": key, "label": label} for key, label in FUEL_TYPES.items()
-        ]
-
         return self.async_show_form(
             step_id="fuel_types",
             data_schema=vol.Schema(
                 {
                     vol.Required(
                         CONF_FUEL_TYPES, default=DEFAULT_FUEL_TYPES
-                    ): SelectSelector(
-                        SelectSelectorConfig(
-                            options=options,
-                            multiple=True,
-                            mode=SelectSelectorMode.LIST,
-                        )
-                    ),
+                    ): _fuel_selector(),
                 }
             ),
             errors=errors,
@@ -205,15 +209,82 @@ class PumperlyConfigFlow(ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(
                         CONF_RADIUS_KM, default=DEFAULT_RADIUS_KM
+                    ): _radius_selector(),
+                }
+            ),
+        )
+
+
+def _fuel_selector() -> SelectSelector:
+    """Offer the same fuels at setup and when editing options."""
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[{"value": key, "label": label} for key, label in FUEL_TYPES.items()],
+            multiple=True,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
+
+
+def _radius_selector() -> NumberSelector:
+    """Select a search radius in kilometers."""
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=MIN_RADIUS_KM,
+            max=MAX_RADIUS_KM,
+            step=1,
+            unit_of_measurement="km",
+            mode=NumberSelectorMode.SLIDER,
+        )
+    )
+
+
+class PumperlyOptionsFlow(OptionsFlow):
+    """Edit search settings without changing the location or entry ID."""
+
+    def __init__(self, defaults: dict[str, Any]) -> None:
+        """Initialize the form with the current settings."""
+        self._defaults = defaults
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Save the tracked fuels, radius and station limit."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get(CONF_FUEL_TYPES):
+                errors[CONF_FUEL_TYPES] = "no_fuel_types"
+            elif not float(user_input[CONF_STATION_LIMIT]).is_integer():
+                errors[CONF_STATION_LIMIT] = "invalid_station_limit"
+            else:
+                return self.async_create_entry(
+                    title="",
+                    data={
+                        **user_input,
+                        CONF_STATION_LIMIT: int(user_input[CONF_STATION_LIMIT]),
+                    },
+                )
+
+        defaults = {**self._defaults, **(user_input or {})}
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_FUEL_TYPES, default=defaults[CONF_FUEL_TYPES]
+                    ): _fuel_selector(),
+                    vol.Required(
+                        CONF_RADIUS_KM, default=defaults[CONF_RADIUS_KM]
+                    ): _radius_selector(),
+                    vol.Required(
+                        CONF_STATION_LIMIT,
+                        default=defaults.get(CONF_STATION_LIMIT, DEFAULT_STATION_LIMIT),
                     ): NumberSelector(
                         NumberSelectorConfig(
-                            min=MIN_RADIUS_KM,
-                            max=MAX_RADIUS_KM,
-                            step=1,
-                            unit_of_measurement="km",
-                            mode=NumberSelectorMode.SLIDER,
+                            min=1, max=50, step=1, mode=NumberSelectorMode.BOX
                         )
                     ),
                 }
             ),
+            errors=errors,
         )
