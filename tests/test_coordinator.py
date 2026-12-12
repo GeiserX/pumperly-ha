@@ -94,14 +94,13 @@ async def test_async_update_data_with_custom_limit() -> None:
     """Test _async_update_data uses custom station limit from config."""
     client = MagicMock()
     client.async_get_stats = AsyncMock(return_value=MOCK_STATS)
-    client.async_get_nearest_stations = AsyncMock(return_value=[MOCK_STATION_B7])
+    client.async_get_nearest_stations = AsyncMock(return_value=[MOCK_STATION_B7] * 6)
 
     coordinator = _make_coordinator(config_data=MOCK_CONFIG_DATA_WITH_LIMIT, client=client)
-    await coordinator._async_update_data()
+    data = await coordinator._async_update_data()
 
-    # Verify limit=3 was passed
-    for call_args in client.async_get_nearest_stations.call_args_list:
-        assert call_args.kwargs["limit"] == 3
+    assert len(data["stations"]["B7"]) == 3
+    assert len(data["price_candidates"]["B7"]) == 6
 
 
 @pytest.mark.asyncio
@@ -175,10 +174,13 @@ async def test_async_update_data_default_station_limit() -> None:
     """Test _async_update_data uses DEFAULT_STATION_LIMIT when not in config."""
     client = MagicMock()
     client.async_get_stats = AsyncMock(return_value=MOCK_STATS)
-    client.async_get_nearest_stations = AsyncMock(return_value=[])
+    client.async_get_nearest_stations = AsyncMock(return_value=[MOCK_STATION_B7] * 50)
 
     coordinator = _make_coordinator(client=client)
     await coordinator._async_update_data()
 
-    for call_args in client.async_get_nearest_stations.call_args_list:
-        assert call_args.kwargs["limit"] == DEFAULT_STATION_LIMIT
+    calls = client.async_get_nearest_stations.call_args_list
+    assert calls[0].kwargs["limit"] == 50
+    assert calls[0].kwargs["sort_by_price"] is True
+    assert calls[1].kwargs["limit"] == DEFAULT_STATION_LIMIT
+    assert not calls[1].kwargs.get("sort_by_price")

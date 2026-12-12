@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_FUEL_TYPES, DOMAIN, FUEL_ICONS, FUEL_TYPES
-from .coordinator import PumperlyConfigEntry, PumperlyCoordinator
+from .coordinator import PumperlyConfigEntry, PumperlyCoordinator, station_distance
 from .entity import PumperlyEntity
 
 
@@ -78,6 +78,7 @@ def _station_extra_attrs(station: dict[str, Any]) -> dict[str, Any]:
     lat, lon = _station_coords(station)
     return {
         "station_name": props.get("name"),
+        "currency": props.get("currency"),
         "brand": props.get("brand"),
         "address": props.get("address"),
         "city": props.get("city"),
@@ -90,12 +91,25 @@ def _station_extra_attrs(station: dict[str, Any]) -> dict[str, Any]:
 
 
 def _get_currency(stations: list[dict]) -> str | None:
-    """Get currency from the first station with a price."""
-    for station in stations:
-        currency = _station_props(station).get("currency")
-        if currency:
-            return currency
-    return None
+    """Use the nearest priced station's currency for local comparisons."""
+    nearest = min(
+        (s for s in stations if _station_props(s).get("price") is not None),
+        key=station_distance,
+        default=None,
+    )
+    return _station_props(nearest).get("currency") if nearest else None
+
+
+def _local_prices(stations: list[dict], currency: str | None) -> list[dict]:
+    """Keep only stations with a price in the chosen currency."""
+    if not currency:
+        return []
+    return [
+        s
+        for s in stations
+        if _station_props(s).get("currency") == currency
+        and _station_props(s).get("price") is not None
+    ]
 
 
 class PumperlyCheapestSensor(PumperlyEntity, SensorEntity):
@@ -116,42 +130,41 @@ class PumperlyCheapestSensor(PumperlyEntity, SensorEntity):
         self._attr_translation_placeholders = {"fuel": _fuel_label(fuel_type)}
         self._attr_icon = FUEL_ICONS.get(fuel_type, "mdi:gas-station")
 
+    def _cheapest(self) -> dict | None:
+        """Compare converted prices only when all priced stations have one."""
+        nearby = _get_stations(self.coordinator, self._fuel_type)
+        data = self.coordinator.data or {}
+        candidates = data.get("price_candidates", {}).get(self._fuel_type, nearby)
+        priced = [s for s in candidates if _station_props(s).get("price") is not None]
+        if all(_station_props(s).get("priceEur") is not None for s in priced):
+            field = "priceEur"
+        else:
+            field = "price"
+            currency = _get_currency(nearby) or _get_currency(priced)
+            priced = _local_prices(priced + nearby, currency)
+        return min(
+            priced,
+            key=lambda s: (_station_props(s)[field], station_distance(s)),
+            default=None,
+        )
+
     @property
     def native_value(self) -> float | None:
-        """Return the cheapest price."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        if not stations:
-            return None
-        prices = [
-            _station_props(s).get("price")
-            for s in stations
-            if _station_props(s).get("price") is not None
-        ]
-        if not prices:
-            return None
-        cheapest_price = min(prices)
-        return round(cheapest_price, 3)
+        """Report the winning station's original price."""
+        station = self._cheapest()
+        return round(_station_props(station)["price"], 3) if station else None
 
     @property
     def native_unit_of_measurement(self) -> str | None:
-        """Return the currency unit."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        return _get_currency(stations)
+        """Return the winning station's currency."""
+        station = self._cheapest()
+        return _station_props(station).get("currency") if station else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return attributes of the cheapest station."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        if not stations:
-            return None
-        cheapest = min(
-            (s for s in stations if _station_props(s).get("price") is not None),
-            key=lambda s: _station_props(s)["price"],
-            default=None,
-        )
-        if cheapest is None:
-            return None
-        return _station_extra_attrs(cheapest)
+        station = self._cheapest()
+        return _station_extra_attrs(station) if station else None
 
 
 class PumperlyNearestSensor(PumperlyEntity, SensorEntity):
@@ -172,42 +185,33 @@ class PumperlyNearestSensor(PumperlyEntity, SensorEntity):
         self._attr_translation_placeholders = {"fuel": _fuel_label(fuel_type)}
         self._attr_icon = "mdi:map-marker-radius"
 
+    def _nearest(self) -> dict | None:
+        """Select the closest station with a known distance."""
+        stations = _get_stations(self.coordinator, self._fuel_type)
+        return min(
+            (s for s in stations if _station_props(s).get("distanceKm") is not None),
+            key=station_distance,
+            default=None,
+        )
+
     @property
     def native_value(self) -> float | None:
         """Return the price of the nearest station."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        if not stations:
-            return None
-        nearest = min(
-            (s for s in stations if _station_props(s).get("distanceKm") is not None),
-            key=lambda s: _station_props(s)["distanceKm"],
-            default=None,
-        )
-        if nearest is None:
-            return None
-        price = _station_props(nearest).get("price")
+        nearest = self._nearest()
+        price = _station_props(nearest).get("price") if nearest else None
         return round(price, 3) if price is not None else None
 
     @property
     def native_unit_of_measurement(self) -> str | None:
-        """Return the currency unit."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        return _get_currency(stations)
+        """Return the nearest station's currency."""
+        nearest = self._nearest()
+        return _station_props(nearest).get("currency") if nearest else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return attributes of the nearest station."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        if not stations:
-            return None
-        nearest = min(
-            (s for s in stations if _station_props(s).get("distanceKm") is not None),
-            key=lambda s: _station_props(s)["distanceKm"],
-            default=None,
-        )
-        if nearest is None:
-            return None
-        return _station_extra_attrs(nearest)
+        nearest = self._nearest()
+        return _station_extra_attrs(nearest) if nearest else None
 
 
 class PumperlyAverageSensor(PumperlyEntity, SensorEntity):
@@ -228,20 +232,19 @@ class PumperlyAverageSensor(PumperlyEntity, SensorEntity):
         self._attr_translation_placeholders = {"fuel": _fuel_label(fuel_type)}
         self._attr_icon = "mdi:chart-line"
 
+    def _prices(self) -> list[float]:
+        """Collect nearby prices denominated in the same currency."""
+        stations = _get_stations(self.coordinator, self._fuel_type)
+        return [
+            _station_props(s)["price"]
+            for s in _local_prices(stations, self.native_unit_of_measurement)
+        ]
+
     @property
     def native_value(self) -> float | None:
-        """Return the average price across stations."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        if not stations:
-            return None
-        prices = [
-            _station_props(s).get("price")
-            for s in stations
-            if _station_props(s).get("price") is not None
-        ]
-        if not prices:
-            return None
-        return round(sum(prices) / len(prices), 3)
+        """Return the average price across comparable stations."""
+        prices = self._prices()
+        return round(sum(prices) / len(prices), 3) if prices else None
 
     @property
     def native_unit_of_measurement(self) -> str | None:
@@ -251,14 +254,11 @@ class PumperlyAverageSensor(PumperlyEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the number of stations in the average."""
-        stations = _get_stations(self.coordinator, self._fuel_type)
-        prices = [
-            _station_props(s).get("price")
-            for s in stations
-            if _station_props(s).get("price") is not None
-        ]
-        return {"station_count": len(prices)} if prices else None
+        """Return the currency and number of stations used in the average."""
+        prices = self._prices()
+        if not prices:
+            return None
+        return {"station_count": len(prices), "currency": self.native_unit_of_measurement}
 
 
 class _PumperlyStatsSensor(PumperlyEntity, SensorEntity):
