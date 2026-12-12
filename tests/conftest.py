@@ -19,6 +19,7 @@ def _make_ha_mocks():
 
     # homeassistant.core
     core = MagicMock()
+    core.callback = lambda func: func
     mods["homeassistant.core"] = core
 
     # homeassistant.const
@@ -51,6 +52,7 @@ def _make_ha_mocks():
 
     config_entries.ConfigEntry = FakeConfigEntry
     config_entries.ConfigFlow = FakeConfigFlow
+    config_entries.OptionsFlow = type("OptionsFlow", (), {})
     config_entries.ConfigFlowResult = dict
     mods["homeassistant.config_entries"] = config_entries
 
