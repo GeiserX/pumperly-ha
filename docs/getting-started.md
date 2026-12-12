@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - A running [Pumperly](https://github.com/GeiserX/Pumperly) instance, or use the public instance at `https://pumperly.com`
-- Home Assistant 2024.1.0 or later
+- Home Assistant 2024.11.0 or later
 - [HACS](https://hacs.xyz/) installed
 
 ## Installation
