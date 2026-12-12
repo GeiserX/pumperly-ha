@@ -117,8 +117,8 @@ async def test_get_config_404_raises() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_stats_returns_defaults_on_404() -> None:
-    """Test that 404 on stats returns default totals."""
+async def test_get_stats_returns_none_on_404() -> None:
+    """Test that 404 on stats leaves totals unavailable."""
     app = Application()
 
     async def handle_stats(request: Request) -> Response:
@@ -130,7 +130,7 @@ async def test_get_stats_returns_defaults_on_404() -> None:
         async with ClientSession() as session:
             client = PumperlyApiClient(session, str(server.make_url("")))
             result = await client.async_get_stats()
-            assert result == {"totals": {"stations": 0, "prices": 0}}
+            assert result is None
 
 
 @pytest.mark.asyncio
@@ -278,15 +278,13 @@ async def test_nearest_endpoint_non_list_features() -> None:
     async with TestServer(app) as server:
         async with ClientSession() as session:
             client = PumperlyApiClient(session, str(server.make_url("")))
-            stations = await client.async_get_nearest_stations(
-                38.0, -1.0, 10.0, "B7", 5
-            )
-            assert stations == []
+            with pytest.raises(PumperlyError):
+                await client.async_get_nearest_stations(38.0, -1.0, 10.0, "B7", 5)
 
 
 @pytest.mark.asyncio
-async def test_fallback_bbox_404_returns_empty() -> None:
-    """Test fallback bbox query returns empty when stations endpoint returns 404."""
+async def test_fallback_bbox_404_raises() -> None:
+    """Test fallback bbox query fails when both endpoints return 404."""
     app = Application()
 
     async def handle_nearest(request: Request) -> Response:
@@ -301,15 +299,13 @@ async def test_fallback_bbox_404_returns_empty() -> None:
     async with TestServer(app) as server:
         async with ClientSession() as session:
             client = PumperlyApiClient(session, str(server.make_url("")))
-            stations = await client.async_get_nearest_stations(
-                38.0, -1.0, 10.0, "B7", 5
-            )
-            assert stations == []
+            with pytest.raises(PumperlyError):
+                await client.async_get_nearest_stations(38.0, -1.0, 10.0, "B7", 5)
 
 
 @pytest.mark.asyncio
 async def test_fallback_bbox_non_dict_result() -> None:
-    """Test fallback bbox query with non-dict result returns empty."""
+    """Test fallback bbox query with non-dict result raises."""
     app = Application()
 
     async def handle_nearest(request: Request) -> Response:
@@ -324,15 +320,13 @@ async def test_fallback_bbox_non_dict_result() -> None:
     async with TestServer(app) as server:
         async with ClientSession() as session:
             client = PumperlyApiClient(session, str(server.make_url("")))
-            stations = await client.async_get_nearest_stations(
-                38.0, -1.0, 10.0, "B7", 5
-            )
-            assert stations == []
+            with pytest.raises(PumperlyError):
+                await client.async_get_nearest_stations(38.0, -1.0, 10.0, "B7", 5)
 
 
 @pytest.mark.asyncio
 async def test_fallback_bbox_non_list_features() -> None:
-    """Test fallback bbox query with non-list features returns empty."""
+    """Test fallback bbox query with non-list features raises."""
     app = Application()
 
     async def handle_nearest(request: Request) -> Response:
@@ -347,10 +341,8 @@ async def test_fallback_bbox_non_list_features() -> None:
     async with TestServer(app) as server:
         async with ClientSession() as session:
             client = PumperlyApiClient(session, str(server.make_url("")))
-            stations = await client.async_get_nearest_stations(
-                38.0, -1.0, 10.0, "B7", 5
-            )
-            assert stations == []
+            with pytest.raises(PumperlyError):
+                await client.async_get_nearest_stations(38.0, -1.0, 10.0, "B7", 5)
 
 
 @pytest.mark.asyncio

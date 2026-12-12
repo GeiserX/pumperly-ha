@@ -7,11 +7,11 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_URL
+from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import PumperlyApiClient, PumperlyConnectionError, PumperlyError
+from .api import PumperlyApiClient, PumperlyError
 from .const import (
     CONF_FUEL_TYPES,
     CONF_RADIUS_KM,
@@ -49,7 +49,7 @@ class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the Pumperly API."""
-        data: dict[str, Any] = {"stations": {}, "stats": {}}
+        data: dict[str, Any] = {"stations": {}, "stats": None}
         config = self.config_entry.data
 
         lat = config[CONF_LATITUDE]
@@ -60,7 +60,7 @@ class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         try:
             stats = await self.client.async_get_stats()
-            data["stats"] = stats.get("totals", {})
+            data["stats"] = stats["totals"] if stats is not None else None
         except PumperlyError as err:
             _LOGGER.debug("Failed to fetch stats: %s", err)
 
@@ -74,14 +74,9 @@ class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     limit=limit,
                 )
                 data["stations"][fuel_type] = stations
-            except PumperlyConnectionError as err:
-                raise UpdateFailed(
-                    f"Cannot connect to Pumperly at {config[CONF_URL]}"
-                ) from err
             except PumperlyError as err:
-                _LOGGER.warning(
-                    "Failed to fetch stations for %s: %s", fuel_type, err
-                )
-                data["stations"][fuel_type] = []
+                raise UpdateFailed(
+                    f"Failed to fetch stations for {fuel_type}: {err}"
+                ) from err
 
         return data
