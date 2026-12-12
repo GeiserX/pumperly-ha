@@ -8,9 +8,14 @@ For each configured fuel type, three sensors are created:
 |--------|-------------|------|
 | `sensor.pumperly_cheapest_{fuel}` | Lowest price among nearby stations | Fuel-specific |
 | `sensor.pumperly_nearest_{fuel}` | Price at the closest station | `mdi:map-marker-radius` |
-| `sensor.pumperly_average_{fuel}` | Average price across fetched stations | `mdi:chart-line` |
+| `sensor.pumperly_average_{fuel}` | Average nearby price in the nearest priced station's currency | `mdi:chart-line` |
 
-Each fuel sensor includes these extra attributes:
+The cheapest sensor requests up to 50 stations sorted by price. Older servers return the closest 50 instead. When every priced station has a EUR conversion, the sensor compares those conversions and displays the winner's original price and currency. Otherwise it compares only prices in the nearest priced station's currency.
+
+The average uses the configured number of nearest stations (five by default). Its `station_count` counts only prices included in the average.
+
+All three price sensors expose `currency`. The cheapest and nearest sensors also include the following attributes.
+
 - `station_name`, `brand`, `address`, `city`
 - `distance_km`, `reported_at`
 - `latitude`, `longitude`
@@ -20,7 +25,7 @@ Two diagnostic sensors are always created:
 | Sensor | Description |
 |--------|-------------|
 | `sensor.pumperly_total_stations` | Total stations in the Pumperly instance |
-| `sensor.pumperly_total_prices` | Total price records in the Pumperly instance |
+| `sensor.pumperly_total_price_records` | Total price records in the Pumperly instance |
 
 ## Fuel types
 
@@ -63,10 +68,10 @@ automation:
         data:
           title: "Cheap Diesel!"
           message: >
-            Diesel dropped to {{ states('sensor.pumperly_cheapest_diesel_b7') }}
-            {{ state_attr('sensor.pumperly_cheapest_diesel_b7', 'currency') }}
-            at {{ state_attr('sensor.pumperly_cheapest_diesel_b7', 'station_name') }}
-            ({{ state_attr('sensor.pumperly_cheapest_diesel_b7', 'distance_km') }} km away)
+            Diesel dropped to {{ trigger.to_state.state }}
+            {{ trigger.to_state.attributes.currency }}
+            at {{ trigger.to_state.attributes.station_name }}
+            ({{ trigger.to_state.attributes.distance_km }} km away)
 ```
 
 ### Dashboard card
