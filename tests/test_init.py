@@ -75,3 +75,42 @@ async def test_async_unload_entry_failure() -> None:
     result = await async_unload_entry(mock_hass, mock_entry)
 
     assert result is False
+
+
+@pytest.mark.asyncio
+async def test_reload_removes_sensors_of_dropped_fuels() -> None:
+    """Fuels removed in the options lose their sensors instead of leaving orphans."""
+    from types import SimpleNamespace
+
+    from custom_components.pumperly import _async_reload_entry
+
+    mock_hass = MagicMock()
+    mock_hass.config_entries.async_reload = AsyncMock()
+    entry = MagicMock()
+    entry.entry_id = "abc"
+    entry.data = {"fuel_types": ["B7", "E5"]}
+    entry.options = {"fuel_types": ["E5_PREMIUM"]}
+
+    registered = [
+        SimpleNamespace(entity_id=f"sensor.{uid}", unique_id=uid)
+        for uid in (
+            "abc_cheapest_B7",
+            "abc_nearest_E5",
+            "abc_average_E5",
+            "abc_cheapest_E5_PREMIUM",
+            "abc_total_stations",
+        )
+    ]
+    registry = MagicMock()
+    with patch("custom_components.pumperly.er") as mock_er:
+        mock_er.async_get.return_value = registry
+        mock_er.async_entries_for_config_entry.return_value = registered
+        await _async_reload_entry(mock_hass, entry)
+
+    removed = sorted(call.args[0] for call in registry.async_remove.call_args_list)
+    assert removed == [
+        "sensor.abc_average_E5",
+        "sensor.abc_cheapest_B7",
+        "sensor.abc_nearest_E5",
+    ]
+    mock_hass.config_entries.async_reload.assert_awaited_once_with("abc")
