@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
+
+from custom_components.pumperly.api import PumperlyApiClient
 
 from custom_components.pumperly.sensor import (
     _fuel_label,
@@ -147,6 +151,95 @@ def test_get_currency_no_currency_field() -> None:
 
 
 # --- Cheapest Sensor ---
+
+
+def _station(distance, price, currency, **extra):
+    return {
+        "properties": {
+            "distanceKm": distance,
+            "price": price,
+            "currency": currency,
+            **extra,
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_cheapest_includes_sixth_nearest_on_legacy_server() -> None:
+    """An older server ignores sort but honors the requested limit."""
+    rows = [_station(i, 1.799, "EUR") for i in range(1, 6)]
+    rows.append(_station(6, 1.299, "EUR"))
+
+    async def request(method, path, params=None):
+        if path == "/api/stats":
+            return {"totals": {}}
+        return {"features": rows[:params["limit"]]}
+
+    coordinator = make_mock_coordinator(fuel_types=["B7"])
+    coordinator.client = PumperlyApiClient(MagicMock(), "")
+    coordinator.client._request = AsyncMock(side_effect=request)
+    coordinator.data = await coordinator._async_update_data()
+    assert PumperlyCheapestSensor(coordinator, "B7").native_value == 1.299
+    assert PumperlyAverageSensor(coordinator, "B7").native_value == 1.799
+    assert len(coordinator.data["stations"]["B7"]) == 5
+    assert coordinator.client._request.await_count == 2
+    params = coordinator.client._request.call_args.kwargs["params"]
+    assert params["sort"] == "price"
+    assert params["limit"] == 50
+
+
+@pytest.mark.asyncio
+async def test_full_price_page_does_not_hide_nearest() -> None:
+    """The closest station might fall outside a full price page."""
+    coordinator = make_mock_coordinator(fuel_types=["B7"])
+    coordinator.client.async_get_stats = AsyncMock(return_value={"totals": {}})
+    ranked = [_station(i, 1.399, "EUR", priceEur=1.399) for i in range(2, 52)]
+    nearest = [_station(1, 1.599, "CHF", priceEur=1.699)]
+    coordinator.client.async_get_nearest_stations = AsyncMock(side_effect=[ranked, nearest])
+    coordinator.data = await coordinator._async_update_data()
+    assert PumperlyCheapestSensor(coordinator, "B7").native_value == 1.399
+    assert PumperlyNearestSensor(coordinator, "B7").native_value == 1.599
+    assert PumperlyAverageSensor(coordinator, "B7").native_value == 1.599
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_missing_conversion_uses_only_nearest_currency(partial) -> None:
+    """Ignore cheaper-looking foreign amounts, even with partial conversions."""
+    rows = [
+        _station(2, 1.299, "EUR"),
+        _station(1, 1.799, "CHF"),
+        _station(3, 1.599, "CHF"),
+    ]
+    if partial:
+        rows[0]["properties"]["priceEur"] = 1.299
+        rows[1]["properties"]["priceEur"] = None
+    coordinator = make_mock_coordinator(data={"stations": {"B7": rows}})
+    cheapest = PumperlyCheapestSensor(coordinator, "B7")
+    assert cheapest.native_value == 1.599
+    assert cheapest.native_unit_of_measurement == "CHF"
+    assert cheapest.extra_state_attributes["currency"] == "CHF"
+    assert PumperlyNearestSensor(coordinator, "B7").native_unit_of_measurement == "CHF"
+    average = PumperlyAverageSensor(coordinator, "B7")
+    assert average.native_value == 1.699
+    assert average.native_unit_of_measurement == "CHF"
+    assert average.extra_state_attributes == {"station_count": 2, "currency": "CHF"}
+
+
+def test_cheapest_compares_conversions_and_reports_local_amount() -> None:
+    rows = [
+        _station(1, 1.399, "CHF", priceEur=1.599),
+        _station(2, 1.499, "EUR", priceEur=1.499),
+    ]
+    coordinator = make_mock_coordinator(data={"stations": {"B7": rows}})
+    sensor = PumperlyCheapestSensor(coordinator, "B7")
+    assert sensor.native_value == 1.499
+    assert sensor.native_unit_of_measurement == "EUR"
+    assert sensor.extra_state_attributes["currency"] == "EUR"
+    assert sensor.extra_state_attributes["distance_km"] == 2
+
+    rows[0]["properties"]["priceEur"] = 1.449
+    assert sensor.native_value == 1.399
+    assert sensor.native_unit_of_measurement == "CHF"
 
 
 def test_cheapest_sensor_native_value() -> None:

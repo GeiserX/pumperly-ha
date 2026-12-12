@@ -22,8 +22,15 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_PRICE_LIMIT = 50
 
 type PumperlyConfigEntry = ConfigEntry[PumperlyCoordinator]
+
+
+def station_distance(station: dict) -> float:
+    """Sort stations without distance last."""
+    distance = station.get("properties", {}).get("distanceKm")
+    return distance if distance is not None else float("inf")
 
 
 class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -64,15 +71,29 @@ class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except PumperlyError as err:
             _LOGGER.debug("Failed to fetch stats: %s", err)
 
+        data["price_candidates"] = {}
         for fuel_type in fuel_types:
             try:
-                stations = await self.client.async_get_nearest_stations(
+                candidates = await self.client.async_get_nearest_stations(
                     lat=lat,
                     lon=lon,
                     radius_km=radius_km,
                     fuel=fuel_type,
-                    limit=limit,
+                    limit=_PRICE_LIMIT,
+                    sort_by_price=True,
                 )
+                # Only a full price page can exclude the nearest stations.
+                if len(candidates) == _PRICE_LIMIT:
+                    stations = await self.client.async_get_nearest_stations(
+                        lat=lat,
+                        lon=lon,
+                        radius_km=radius_km,
+                        fuel=fuel_type,
+                        limit=limit,
+                    )
+                else:
+                    stations = sorted(candidates, key=station_distance)[:limit]
+                data["price_candidates"][fuel_type] = candidates
                 data["stations"][fuel_type] = stations
             except PumperlyConnectionError as err:
                 raise UpdateFailed(

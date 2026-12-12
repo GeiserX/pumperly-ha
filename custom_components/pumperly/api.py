@@ -71,6 +71,8 @@ class PumperlyApiClient:
         radius_km: float,
         fuel: str,
         limit: int = 5,
+        *,
+        sort_by_price: bool = False,
     ) -> list[dict[str, Any]]:
         """Fetch nearest stations for a fuel type.
 
@@ -78,7 +80,9 @@ class PumperlyApiClient:
         falls back to /api/stations with a computed bounding box, sorting
         results by distance client-side.
         """
-        stations = await self._try_nearest_endpoint(lat, lon, radius_km, fuel, limit)
+        stations = await self._try_nearest_endpoint(
+            lat, lon, radius_km, fuel, limit, sort_by_price
+        )
         if stations is not None:
             return stations
 
@@ -91,6 +95,7 @@ class PumperlyApiClient:
         radius_km: float,
         fuel: str,
         limit: int,
+        sort_by_price: bool,
     ) -> list[dict[str, Any]] | None:
         """Try the dedicated nearest-stations endpoint."""
         result = await self._request(
@@ -102,6 +107,7 @@ class PumperlyApiClient:
                 "radius_km": radius_km,
                 "fuel": fuel,
                 "limit": limit,
+                **({"sort": "price"} if sort_by_price else {}),
             },
         )
         if result is None:
