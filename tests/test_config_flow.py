@@ -129,6 +129,33 @@ async def test_step_user_unknown_error() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"version": "1.0"},
+        [],
+        {"defaultFuel": "", "enabledCountries": []},
+        {"defaultFuel": "B7", "enabledCountries": {}},
+        {"defaultFuel": "B7", "enabledCountries": [{}]},
+    ],
+)
+async def test_step_user_rejects_unrelated_json(response) -> None:
+    """Only a Pumperly configuration can advance to location selection."""
+    flow = PumperlyConfigFlow()
+    flow.hass = MagicMock()
+    flow.async_show_form = MagicMock()
+    flow.async_step_location = AsyncMock()
+    with patch(
+        "custom_components.pumperly.config_flow.PumperlyApiClient.async_get_config",
+        return_value=response,
+    ):
+        await flow.async_step_user({"url": DEFAULT_URL})
+
+    flow.async_step_location.assert_not_awaited()
+    assert flow.async_show_form.call_args.kwargs["errors"] == {"base": "invalid_host"}
+
+
+@pytest.mark.asyncio
 async def test_step_user_success_proceeds_to_location() -> None:
     """Test step_user proceeds to location step on success."""
     flow = PumperlyConfigFlow()
@@ -136,7 +163,9 @@ async def test_step_user_success_proceeds_to_location() -> None:
     flow.async_step_location = AsyncMock(return_value={"type": "form", "step_id": "location"})
 
     mock_client = MagicMock()
-    mock_client.async_get_config = AsyncMock(return_value={"version": "1.0"})
+    mock_client.async_get_config = AsyncMock(
+        return_value={"defaultFuel": "B7", "enabledCountries": [{"code": "XX"}]}
+    )
 
     with patch(
         "custom_components.pumperly.config_flow.async_get_clientsession",

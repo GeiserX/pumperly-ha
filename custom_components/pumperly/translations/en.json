@@ -32,6 +32,7 @@
     },
     "error": {
       "cannot_connect": "Cannot connect to the Pumperly instance. Check the URL and try again.",
+      "invalid_host": "This URL did not return a Pumperly configuration.",
       "unknown": "An unexpected error occurred.",
       "no_fuel_types": "Select at least one fuel type."
     },

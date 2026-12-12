@@ -40,6 +40,23 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def _is_pumperly_config(config: Any) -> bool:
+    """Check the identifying fields returned by /api/config."""
+    if not isinstance(config, dict):
+        return False
+    fuel = config.get("defaultFuel")
+    countries = config.get("enabledCountries")
+    return (
+        isinstance(fuel, str)
+        and bool(fuel.strip())
+        and isinstance(countries, list)
+        and all(
+            isinstance(country, dict) and isinstance(country.get("code"), str)
+            for country in countries
+        )
+    )
+
+
 class PumperlyConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Pumperly."""
 
@@ -65,14 +82,16 @@ class PumperlyConfigFlow(ConfigFlow, domain=DOMAIN):
             session = async_get_clientsession(self.hass)
             client = PumperlyApiClient(session, url)
             try:
-                await client.async_get_config()
+                config = await client.async_get_config()
             except PumperlyError:
                 errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected error validating Pumperly URL")
                 errors["base"] = "unknown"
             else:
-                return await self.async_step_location()
+                if _is_pumperly_config(config):
+                    return await self.async_step_location()
+                errors["base"] = "invalid_host"
 
         return self.async_show_form(
             step_id="user",

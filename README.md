@@ -28,7 +28,7 @@ A Home Assistant custom integration that tracks **fuel and EV charging prices** 
 2. Install **Pumperly Fuel Prices** and restart Home Assistant.
 3. Go to **Settings** > **Devices & Services** > **Add Integration** and search for **Pumperly**.
 
-Needs Home Assistant 2024.1 or later. Manual install, prerequisites and the setup steps are in [Getting started](https://github.com/GeiserX/pumperly-ha/blob/main/docs/getting-started.md).
+Needs Home Assistant 2024.11.0 or later. Manual install, prerequisites and the setup steps are in [Getting started](https://github.com/GeiserX/pumperly-ha/blob/main/docs/getting-started.md).
 
 ## Documentation
 
