@@ -421,6 +421,19 @@ def test_average_sensor_unique_id() -> None:
     assert sensor._attr_unique_id == "test-entry-id_average_B7"
 
 
+@pytest.mark.parametrize("sensor_type", [PumperlyTotalStationsSensor, PumperlyTotalPricesSensor])
+def test_missing_stats_unavailable(sensor_type) -> None:
+    """Missing stats are unavailable, while a reported zero is valid."""
+    coordinator = make_mock_coordinator(data={"stations": {}, "stats": None})
+    coordinator.last_update_success = True
+    sensor = sensor_type(coordinator)
+    assert sensor.native_value is None
+    assert not sensor.available
+    coordinator.data["stats"] = {"stations": 0, "prices": 0}
+    assert sensor.available
+    assert sensor.native_value == 0
+
+
 # --- Total Stations Sensor ---
 
 

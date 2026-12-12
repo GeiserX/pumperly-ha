@@ -261,7 +261,16 @@ class PumperlyAverageSensor(PumperlyEntity, SensorEntity):
         return {"station_count": len(prices)} if prices else None
 
 
-class PumperlyTotalStationsSensor(PumperlyEntity, SensorEntity):
+class _PumperlyStatsSensor(PumperlyEntity, SensorEntity):
+    """Diagnostic sensor backed by optional statistics."""
+
+    @property
+    def available(self) -> bool:
+        """Only report totals supplied by a successful refresh."""
+        return self.coordinator.last_update_success and self.native_value is not None
+
+
+class PumperlyTotalStationsSensor(_PumperlyStatsSensor):
     """Diagnostic sensor showing total stations tracked by the instance."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -281,10 +290,10 @@ class PumperlyTotalStationsSensor(PumperlyEntity, SensorEntity):
         """Return total station count."""
         if self.coordinator.data is None:
             return None
-        return self.coordinator.data.get("stats", {}).get("stations")
+        return (self.coordinator.data.get("stats") or {}).get("stations")
 
 
-class PumperlyTotalPricesSensor(PumperlyEntity, SensorEntity):
+class PumperlyTotalPricesSensor(_PumperlyStatsSensor):
     """Diagnostic sensor showing total price records tracked by the instance."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -304,4 +313,4 @@ class PumperlyTotalPricesSensor(PumperlyEntity, SensorEntity):
         """Return total price record count."""
         if self.coordinator.data is None:
             return None
-        return self.coordinator.data.get("stats", {}).get("prices")
+        return (self.coordinator.data.get("stats") or {}).get("prices")

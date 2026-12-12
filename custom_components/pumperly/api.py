@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from typing import Any
 
@@ -41,14 +42,14 @@ class PumperlyApiClient:
                     return None
                 resp.raise_for_status()
                 return await resp.json()
-        except aiohttp.ClientConnectionError as err:
-            raise PumperlyConnectionError(
-                f"Cannot connect to Pumperly at {self._base_url}"
-            ) from err
-        except aiohttp.ClientError as err:
-            raise PumperlyError(
-                f"Error communicating with Pumperly: {err}"
-            ) from err
+        except asyncio.TimeoutError:
+            raise PumperlyConnectionError("Pumperly request timed out") from None
+        except aiohttp.ClientConnectionError:
+            raise PumperlyConnectionError("Cannot connect to Pumperly") from None
+        except aiohttp.ClientResponseError as err:
+            raise PumperlyError(f"Invalid response from {path} (HTTP {err.status})") from None
+        except (aiohttp.ClientError, ValueError):
+            raise PumperlyError(f"Invalid response from {path}") from None
 
     async def async_get_config(self) -> dict[str, Any]:
         """Get Pumperly instance configuration."""
@@ -57,11 +58,13 @@ class PumperlyApiClient:
             raise PumperlyError("Config endpoint not found")
         return result
 
-    async def async_get_stats(self) -> dict[str, Any]:
+    async def async_get_stats(self) -> dict[str, Any] | None:
         """Get Pumperly statistics."""
         result = await self._request("GET", "/api/stats")
-        if result is None:
-            return {"totals": {"stations": 0, "prices": 0}}
+        if result is not None and (
+            not isinstance(result, dict) or not isinstance(result.get("totals"), dict)
+        ):
+            raise PumperlyError("Invalid statistics response")
         return result
 
     async def async_get_nearest_stations(
@@ -107,8 +110,10 @@ class PumperlyApiClient:
         if result is None:
             return None
 
-        features = result.get("features", []) if isinstance(result, dict) else result
-        return features[:limit] if isinstance(features, list) else []
+        features = result.get("features") if isinstance(result, dict) else result
+        if not isinstance(features, list):
+            raise PumperlyError("Invalid nearest stations response")
+        return features[:limit]
 
     async def _fallback_bbox_query(
         self,
@@ -128,11 +133,11 @@ class PumperlyApiClient:
             params={"bbox": bbox_str, "fuel": fuel},
         )
         if result is None:
-            return []
+            raise PumperlyError("Station endpoints not found")
 
-        features = result.get("features", []) if isinstance(result, dict) else []
+        features = result.get("features") if isinstance(result, dict) else None
         if not isinstance(features, list):
-            return []
+            raise PumperlyError("Invalid stations response")
 
         for feature in features:
             coords = (

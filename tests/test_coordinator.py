@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
+import aiohttp
 import pytest
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from custom_components.pumperly.api import PumperlyConnectionError, PumperlyError
+from custom_components.pumperly.api import (
+    PumperlyApiClient,
+    PumperlyConnectionError,
+    PumperlyError,
+)
 from custom_components.pumperly.coordinator import PumperlyCoordinator
 from custom_components.pumperly.const import (
     CONF_FUEL_TYPES,
@@ -107,8 +114,7 @@ async def test_async_update_data_stats_failure_continues() -> None:
     coordinator = _make_coordinator(client=client)
     data = await coordinator._async_update_data()
 
-    # Stats should be empty dict (failure was caught)
-    assert data["stats"] == {}
+    assert data["stats"] is None
     # Stations should still be fetched
     assert len(data["stations"]["B7"]) == 1
 
@@ -116,8 +122,6 @@ async def test_async_update_data_stats_failure_continues() -> None:
 @pytest.mark.asyncio
 async def test_async_update_data_connection_error_raises_update_failed() -> None:
     """Test that connection errors on station fetch raise UpdateFailed."""
-    from homeassistant.helpers.update_coordinator import UpdateFailed
-
     client = MagicMock()
     client.async_get_stats = AsyncMock(return_value=MOCK_STATS)
     client.async_get_nearest_stations = AsyncMock(
@@ -130,20 +134,40 @@ async def test_async_update_data_connection_error_raises_update_failed() -> None
 
 
 @pytest.mark.asyncio
-async def test_async_update_data_api_error_returns_empty_stations() -> None:
-    """Test that non-connection API errors result in empty station list."""
-    client = MagicMock()
-    client.async_get_stats = AsyncMock(return_value=MOCK_STATS)
-    client.async_get_nearest_stations = AsyncMock(
-        side_effect=PumperlyError("bad data")
+async def test_station_failure_hides_coordinates(caplog) -> None:
+    """A failed refresh must not expose the query in logs or errors."""
+    session = MagicMock()
+    response = session.request.return_value.__aenter__.return_value
+    response.status = 500
+    info = MagicMock(real_url="?lat=12.34567&lon=23.45678")
+    response.raise_for_status = MagicMock(
+        side_effect=aiohttp.ClientResponseError(info, (), status=500)
     )
-
+    client = PumperlyApiClient(session, MOCK_CONFIG_DATA["url"])
     coordinator = _make_coordinator(client=client)
-    data = await coordinator._async_update_data()
+    caplog.set_level("DEBUG")
+    with pytest.raises(UpdateFailed) as exc:
+        await coordinator._async_update_data()
+    assert "500" in str(exc.value)
+    for value in ("12.34567", "23.45678", "?lat="):
+        assert value not in str(exc.value)
+        assert value not in caplog.text
 
-    # Stations should be empty for each fuel type
-    assert data["stations"]["B7"] == []
-    assert data["stations"]["E5"] == []
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [asyncio.TimeoutError(), ValueError(), None])
+async def test_optional_stats_unavailable(error) -> None:
+    """Timeouts, invalid JSON and missing stats leave prices usable."""
+    session = MagicMock()
+    response = session.request.return_value.__aenter__.return_value
+    response.status = 404 if error is None else 200
+    response.raise_for_status = MagicMock()
+    response.json.side_effect = error
+    client = PumperlyApiClient(session, MOCK_CONFIG_DATA["url"])
+    client.async_get_nearest_stations = AsyncMock(return_value=[MOCK_STATION_B7])
+    data = await _make_coordinator(client=client)._async_update_data()
+    assert data["stats"] is None
+    assert data["stations"]["B7"] == [MOCK_STATION_B7]
 
 
 @pytest.mark.asyncio
