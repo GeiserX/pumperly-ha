@@ -202,17 +202,40 @@ async def test_full_price_page_does_not_hide_nearest() -> None:
     assert PumperlyAverageSensor(coordinator, "B7").native_value == 1.599
 
 
-@pytest.mark.parametrize("partial", [False, True])
-def test_missing_conversion_uses_only_nearest_currency(partial) -> None:
-    """Ignore cheaper-looking foreign amounts, even with partial conversions."""
+def test_partial_conversions_exclude_unconvertible_stations() -> None:
+    rows = [
+        _station(1, 1.199, "CHF", priceEur=None),
+        _station(2, 1.599, "EUR", priceEur=1.599),
+        _station(3, 1.399, "EUR", priceEur=1.399),
+        _station(4, 1.099, "CHF"),
+    ]
+    coordinator = make_mock_coordinator(data={"stations": {"B7": rows}})
+    cheapest = PumperlyCheapestSensor(coordinator, "B7")
+    assert cheapest.native_value == 1.399
+    assert cheapest.native_unit_of_measurement == "EUR"
+    average = PumperlyAverageSensor(coordinator, "B7")
+    assert average.native_value == 1.149
+    assert average.extra_state_attributes == {"station_count": 2, "currency": "CHF"}
+
+
+def test_zero_is_a_comparable_eur_price() -> None:
+    rows = [
+        _station(1, 1.199, "CHF", priceEur=None),
+        _station(2, 0, "EUR", priceEur=0),
+    ]
+    coordinator = make_mock_coordinator(data={"stations": {"B7": rows}})
+    cheapest = PumperlyCheapestSensor(coordinator, "B7")
+    assert cheapest.native_value == 0
+    assert cheapest.native_unit_of_measurement == "EUR"
+
+
+def test_no_conversions_uses_only_nearest_currency() -> None:
+    """Ignore cheaper-looking foreign amounts without comparable EUR prices."""
     rows = [
         _station(2, 1.299, "EUR"),
-        _station(1, 1.799, "CHF"),
+        _station(1, 1.799, "CHF", priceEur=None),
         _station(3, 1.599, "CHF"),
     ]
-    if partial:
-        rows[0]["properties"]["priceEur"] = 1.299
-        rows[1]["properties"]["priceEur"] = None
     coordinator = make_mock_coordinator(data={"stations": {"B7": rows}})
     cheapest = PumperlyCheapestSensor(coordinator, "B7")
     assert cheapest.native_value == 1.599

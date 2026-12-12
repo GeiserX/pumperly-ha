@@ -10,7 +10,7 @@ For each configured fuel type, three sensors are created:
 | `sensor.pumperly_nearest_{fuel}` | Price at the closest station | `mdi:map-marker-radius` |
 | `sensor.pumperly_average_{fuel}` | Average nearby price in the nearest priced station's currency | `mdi:chart-line` |
 
-The cheapest sensor requests up to 50 stations sorted by price. Older servers return the closest 50 instead. When every priced station has a EUR conversion, the sensor compares those conversions and displays the winner's original price and currency. Otherwise it compares only prices in the nearest priced station's currency.
+The cheapest sensor requests up to 50 stations sorted by price. Older servers return the closest 50 instead. The sensor compares only priced stations with a numeric `priceEur`, including zero. If none have a EUR conversion, it compares prices in the nearest priced station's currency. It always displays the winning station's original price and currency.
 
 The average uses the configured number of nearest stations (five by default). Its `station_count` counts only prices included in the average.
 

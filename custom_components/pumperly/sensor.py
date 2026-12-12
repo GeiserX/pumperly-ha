@@ -132,19 +132,22 @@ class PumperlyCheapestSensor(PumperlyEntity, SensorEntity):
         self._attr_icon = FUEL_ICONS.get(fuel_type, "mdi:gas-station")
 
     def _cheapest(self) -> dict | None:
-        """Compare converted prices only when all priced stations have one."""
+        """Rank by available EUR prices, falling back to a single currency."""
         nearby = _get_stations(self.coordinator, self._fuel_type)
         data = self.coordinator.data or {}
         candidates = data.get("price_candidates", {}).get(self._fuel_type, nearby)
         priced = [s for s in candidates if _station_props(s).get("price") is not None]
-        if all(_station_props(s).get("priceEur") is not None for s in priced):
+        comparable = [
+            s for s in priced if type(_station_props(s).get("priceEur")) in (int, float)
+        ]
+        if comparable:
             field = "priceEur"
         else:
             field = "price"
             currency = _get_currency(nearby) or _get_currency(priced)
-            priced = _local_prices(priced + nearby, currency)
+            comparable = _local_prices(priced + nearby, currency)
         return min(
-            priced,
+            comparable,
             key=lambda s: (_station_props(s)[field], station_distance(s)),
             default=None,
         )
