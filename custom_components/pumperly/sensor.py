@@ -25,7 +25,8 @@ async def async_setup_entry(
     """Set up Pumperly sensors from a config entry."""
     coordinator: PumperlyCoordinator = entry.runtime_data
 
-    fuel_types: list[str] = entry.data[CONF_FUEL_TYPES]
+    config = {**entry.data, **entry.options}
+    fuel_types: list[str] = config[CONF_FUEL_TYPES]
     entities: list[SensorEntity] = []
 
     for fuel_type in fuel_types:

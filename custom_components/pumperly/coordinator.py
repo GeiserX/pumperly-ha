@@ -57,7 +57,7 @@ class PumperlyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the Pumperly API."""
         data: dict[str, Any] = {"stations": {}, "stats": None}
-        config = self.config_entry.data
+        config = {**self.config_entry.data, **self.config_entry.options}
 
         lat = config[CONF_LATITUDE]
         lon = config[CONF_LONGITUDE]
