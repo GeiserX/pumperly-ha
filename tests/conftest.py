@@ -61,6 +61,7 @@ def _make_ha_mocks():
         "homeassistant.helpers",
         "homeassistant.helpers.aiohttp_client",
         "homeassistant.helpers.device_registry",
+        "homeassistant.helpers.entity_registry",
         "homeassistant.helpers.entity_platform",
         "homeassistant.helpers.selector",
     ]:
